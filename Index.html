@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Ultimate 🥏"/>
+<title>Ultimate Tracker 🥏</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Bebas+Neue&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;background:#0f1923;color:#e8f4fd;font-family:'Nunito',sans-serif;overscroll-behavior:none;}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:#0f1923}::-webkit-scrollbar-thumb{background:#2e4460;border-radius:3px}
+.bebas{font-family:'Bebas Neue',cursive;}
+@keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+button{-webkit-tap-highlight-color:transparent;}
+select,textarea{-webkit-appearance:none;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+// ─── PALETTE ──────────────────────────────────────────────────────────────────
+const C = {
+  bg: "#0f1923", panel: "#1a2634", card: "#233044", accent: "#00e5ff",
+  green: "#00e676", red: "#ff1744", yellow: "#ffea00", orange: "#ff6d00",
+  purple: "#d500f9", pink: "#ff4081", text: "#e8f4fd", muted: "#7a9ab5", border: "#2e4460",
+};
+const ROLE_CFG = {
+  handler: { label: "Handler", icon: "🎯", color: C.accent },
+  cutter:  { label: "Cutter",  icon: "⚡", color: C.green },
+  hybrid:  { label: "Hybrid",  icon: "🔀", color: C.orange },
+};
+const EVENT_TYPES = [
+  { type: "point",      label: "POINT",      icon: "🙌", bg: C.green,              color: "#000" },
+  { type: "assist",     label: "ASSIST",     icon: "👐", bg: "#00b0ff",            color: "#000" },
+  { type: "drop",       label: "DROP",       icon: "😬", bg: C.orange,             color: "#000" },
+  { type: "throwaway",  label: "THROWAWAY",  icon: "💨", bg: C.red,                color: "#fff" },
+  { type: "defense",    label: "DÉFENSE",    icon: "🛡",  bg: C.purple,             color: "#fff" },
+  { type: "star",       label: "ÉTOILE ⭐",  icon: "⭐", bg: C.yellow,             color: "#000", special: "star" },
+  { type: "them_score", label: "ILS SCORENT",icon: "😤", bg: "#37474f",            color: C.red, special: "them" },
+];
+const gStyle = `
+  @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Bebas+Neue&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: ${C.bg}; color: ${C.text}; font-family: 'Nunito', sans-serif; min-height: 100vh; }
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: ${C.bg}; }
+  ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 3px; }
+  .bebas { font-family: 'Bebas Neue', cursive; }
+  @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.5; } }
+`;
+
+// ─── STORAGE ──────────────────────────────────────────────────────────────────
+const STORE_KEY = "ult_tracker_v2";
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || null; } catch { return null; } };
+const save = (d) => localStorage.setItem(STORE_KEY, JSON.stringify(d));
+const initData = () => ({ players: [], tournaments: [] });
+let _id = Date.now();
+const uid = () => String(++_id);
+
+// ─── SHARED UI ────────────────────────────────────────────────────────────────
+function Btn({ children, onClick, color = C.accent, size = "md", style = {}, disabled = false }) {
+  const pad = size === "lg" ? "16px 24px" : size === "sm" ? "6px 14px" : "10px 20px";
+  const fs  = size === "lg" ? 17 : size === "sm" ? 13 : 15;
+  return (
+    <button onClick={onClick} disabled={disabled} style={{
+      background: disabled ? C.border : color, color: disabled ? C.muted : "#000",
+      border: "none", borderRadius: 12, padding: pad, fontSize: fs,
+      fontFamily: "Nunito", fontWeight: 800, cursor: disabled ? "default" : "pointer", ...style,
+    }}
+      onMouseDown={e => { if (!disabled) e.currentTarget.style.transform = "scale(.95)"; }}
+      onMouseUp={e => { e.currentTarget.style.transform = "scale(1)"; }}
+    >{children}</button>
+  );
+}
+
+function Modal({ title, onClose, children, accent = C.accent }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.8)", zIndex: 300,
+      display: "flex", alignItems: "flex-end", justifyContent: "center" }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{
+        background: C.panel, borderRadius: "20px 20px 0 0", width: "100%", maxWidth: 520,
+        maxHeight: "92vh", overflow: "auto", padding: 24, paddingBottom: 44,
+        border: `1px solid ${C.border}`, borderBottom: "none", animation: "slideUp .25s ease",
+      }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+          <h2 className="bebas" style={{ fontSize: 26, letterSpacing: 1, color: accent }}>{title}</h2>
+          <button onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer" }}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ConfirmModal({ title, message, onConfirm, onCancel, confirmLabel = "Supprimer", confirmColor = C.red }) {
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.85)", zIndex:400,
+      display:"flex", alignItems:"center", justifyContent:"center", padding:24 }} onClick={onCancel}>
+      <div onClick={e => e.stopPropagation()} style={{
+        background: C.panel, borderRadius:20, width:"100%", maxWidth:400, padding:28,
+        border:`2px solid ${confirmColor}44`, animation:"slideUp .2s ease",
+      }}>
+        <div style={{ fontSize:44, textAlign:"center", marginBottom:12 }}>⚠️</div>
+        <h2 className="bebas" style={{ fontSize:24, color: confirmColor, textAlign:"center", marginBottom:8 }}>{title}</h2>
+        <p style={{ color: C.muted, fontSize:14, textAlign:"center", marginBottom:24, lineHeight:1.5 }}>{message}</p>
+        <div style={{ display:"flex", gap:10 }}>
+          <button onClick={onCancel} style={{
+            flex:1, padding:"14px", borderRadius:12, border:`2px solid ${C.border}`,
+            background: C.card, color: C.muted, fontSize:15, fontWeight:800,
+            cursor:"pointer", fontFamily:"Nunito",
+          }}>Annuler</button>
+          <button onClick={onConfirm} style={{
+            flex:1, padding:"14px", borderRadius:12, border:"none",
+            background: confirmColor, color:"#fff", fontSize:15, fontWeight:800,
+            cursor:"pointer", fontFamily:"Nunito",
+          }}>{confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Input({ label, value, onChange, placeholder, type = "text" }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      {label && <label style={{ fontSize: 12, fontWeight: 700, color: C.muted, display: "block", marginBottom: 4, textTransform: "uppercase", letterSpacing: .5 }}>{label}</label>}
+      <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+        style={{ width: "100%", background: C.card, border: `1px solid ${C.border}`, borderRadius: 10,
+          padding: "12px 14px", color: C.text, fontSize: 16, fontFamily: "Nunito", outline: "none" }} />
+    </div>
+  );
+}
+
+function ToggleGroup({ label, value, onChange, options }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      {label && <label style={{ fontSize: 12, fontWeight: 700, color: C.muted, display: "block", marginBottom: 8, textTransform: "uppercase" }}>{label}</label>}
+      <div style={{ display: "flex", gap: 8 }}>
+        {options.map(([val, lbl, col]) => (
+          <button key={val} onClick={() => onChange(val)} style={{
+            flex: 1, padding: "12px 8px", borderRadius: 12,
+            border: `2px solid ${value === val ? col : C.border}`,
+            background: value === val ? col + "22" : C.card,
+            color: value === val ? col : C.muted,
+            fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "Nunito",
+          }}>{lbl}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── NAV ─────────────────────────────────────────────────────────────────────
+function Nav({ page, setPage }) {
+  return (
+    <nav style={{ position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+      width: "100%", maxWidth: 520, background: C.panel, borderTop: `2px solid ${C.border}`, display: "flex", zIndex: 100 }}>
+      {[["team","👥","Équipe"], ["tournaments","🏆","Tournois"]].map(([id,icon,lbl]) => (
+        <button key={id} onClick={() => setPage(id)} style={{
+          flex: 1, background: "none", border: "none", padding: "12px 0",
+          color: page === id ? C.accent : C.muted, cursor: "pointer",
+          display: "flex", flexDirection: "column", alignItems: "center", gap: 2, fontSize: 22, fontFamily: "Nunito",
+          borderTop: page === id ? `3px solid ${C.accent}` : "3px solid transparent",
+        }}>
+          <span>{icon}</span><span style={{ fontSize: 11, fontWeight: 700 }}>{lbl}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function DeepNav({ setDeepPage, setPage }) {
+  return (
+    <nav style={{ position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
+      width: "100%", maxWidth: 520, background: C.panel, borderTop: `2px solid ${C.border}`, display: "flex", zIndex: 100 }}>
+      {[["🏆","Tournois",() => setDeepPage(null)], ["👥","Équipe",() => { setDeepPage(null); setPage("team"); }]].map(([icon,lbl,fn]) => (
+        <button key={lbl} onClick={fn} style={{ flex:1, background:"none", border:"none", padding:"12px 0",
+          color: C.muted, cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:2, fontSize:22, fontFamily:"Nunito" }}>
+          <span>{icon}</span><span style={{ fontSize:11, fontWeight:700 }}>{lbl}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+// ─── TEAM PAGE ────────────────────────────────────────────────────────────────
+function TeamPage({ data, setData }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [name, setName] = useState("");
+  const [gender, setGender] = useState("M");
+  const [role, setRole] = useState("handler");
+
+  const add = () => {
+    if (!name.trim()) return;
+    const nd = { ...data, players: [...data.players, { id: uid(), name: name.trim(), gender, role }] };
+    setData(nd); save(nd);
+    setName(""); setShowAdd(false);
+  };
+  const remove = (id) => { const nd = { ...data, players: data.players.filter(p => p.id !== id) }; setData(nd); save(nd); };
+
+  return (
+    <div style={{ padding: "20px 16px 90px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+        <h1 className="bebas" style={{ fontSize: 36, color: C.accent, letterSpacing: 1 }}>Mon Équipe</h1>
+        <Btn onClick={() => setShowAdd(true)} color={C.green} size="sm">+ Joueur</Btn>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        {Object.entries(ROLE_CFG).map(([r, cfg]) => {
+          const cnt = data.players.filter(p => p.role === r).length;
+          return (
+            <div key={r} style={{ flex:1, background: C.card, borderRadius:12, padding:"10px 12px", border:`1px solid ${C.border}`, textAlign:"center" }}>
+              <div style={{ fontSize:18 }}>{cfg.icon}</div>
+              <div className="bebas" style={{ fontSize:26, color: cfg.color }}>{cnt}</div>
+              <div style={{ fontSize:11, color: C.muted }}>{cfg.label}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {data.players.length === 0
+        ? <div style={{ textAlign:"center", padding:40, color: C.muted }}><div style={{ fontSize:48 }}>👤</div><p style={{ marginTop:12 }}>Ajoute ton équipe!</p></div>
+        : <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {data.players.map(p => {
+              const rc = ROLE_CFG[p.role] || ROLE_CFG.handler;
+              return (
+                <div key={p.id} style={{ background: C.card, borderRadius:12, padding:"12px 16px",
+                  display:"flex", alignItems:"center", gap:12, border:`1px solid ${C.border}` }}>
+                  <div style={{ width:38, height:38, borderRadius:"50%",
+                    background: p.gender === "M" ? C.accent : C.purple,
+                    display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, fontWeight:900, color:"#000" }}>
+                    {p.name[0]?.toUpperCase()}
+                  </div>
+                  <div style={{ flex:1 }}>
+                    <div style={{ fontWeight:800, fontSize:16 }}>{p.name}</div>
+                    <div style={{ fontSize:12, color: C.muted }}>{p.gender === "M" ? "♂" : "♀"} · <span style={{ color: rc.color }}>{rc.icon} {rc.label}</span></div>
+                  </div>
+                  <button onClick={() => remove(p.id)} style={{ background:"none", border:"none", color: C.muted, fontSize:18, cursor:"pointer" }}>🗑</button>
+                </div>
+              );
+            })}
+          </div>
+      }
+
+      {showAdd && (
+        <Modal title="Ajouter un joueur" onClose={() => setShowAdd(false)}>
+          <Input label="Nom" value={name} onChange={setName} placeholder="ex: Sophie" />
+          <ToggleGroup label="Genre" value={gender} onChange={setGender}
+            options={[["M","♂ Homme", C.accent], ["F","♀ Femme", C.purple]]} />
+          <div style={{ marginBottom:14 }}>
+            <label style={{ fontSize:12, fontWeight:700, color: C.muted, display:"block", marginBottom:8, textTransform:"uppercase" }}>Rôle</label>
+            <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+              {Object.entries(ROLE_CFG).map(([r, cfg]) => (
+                <button key={r} onClick={() => setRole(r)} style={{
+                  padding:"14px 16px", borderRadius:12, textAlign:"left",
+                  border:`2px solid ${role === r ? cfg.color : C.border}`,
+                  background: role === r ? cfg.color + "22" : C.card,
+                  color: role === r ? cfg.color : C.muted,
+                  fontSize:15, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+                  display:"flex", alignItems:"center", gap:10,
+                }}>
+                  <span style={{ fontSize:22 }}>{cfg.icon}</span>
+                  <div>
+                    <div>{cfg.label}</div>
+                    <div style={{ fontSize:11, fontWeight:400, opacity:.7 }}>
+                      {r === "handler" ? "Lance & organise le jeu" : r === "cutter" ? "Coupe dans l'espace" : "Polyvalent — fait les deux"}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <Btn onClick={add} color={C.green} size="lg" style={{ width:"100%" }}>✅ Ajouter</Btn>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ─── TOURNAMENTS PAGE ─────────────────────────────────────────────────────────
+function TournamentsPage({ data, setData, setDeepPage }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [confirm, setConfirm] = useState(null); // { id, name }
+  const [form, setForm] = useState({ name:"", location:"", date:"", selectedPlayers:[] });
+
+  const togglePlayer = (id) => setForm(f => ({
+    ...f, selectedPlayers: f.selectedPlayers.includes(id)
+      ? f.selectedPlayers.filter(x => x !== id) : [...f.selectedPlayers, id],
+  }));
+
+  const create = () => {
+    if (!form.name.trim()) return;
+    const t = { id:uid(), name:form.name, location:form.location, date:form.date, players:form.selectedPlayers, games:[] };
+    const nd = { ...data, tournaments:[t, ...data.tournaments] };
+    setData(nd); save(nd); setShowAdd(false);
+    setForm({ name:"", location:"", date:"", selectedPlayers:[] });
+  };
+
+  const deleteTournament = (id) => {
+    const nd = { ...data, tournaments: data.tournaments.filter(t => t.id !== id) };
+    setData(nd); save(nd); setConfirm(null);
+  };
+
+  return (
+    <div style={{ padding:"20px 16px 90px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
+        <h1 className="bebas" style={{ fontSize:36, color: C.yellow, letterSpacing:1 }}>Tournois</h1>
+        <Btn onClick={() => setShowAdd(true)} color={C.yellow} size="sm">+ Tournoi</Btn>
+      </div>
+      {data.tournaments.length === 0
+        ? <div style={{ textAlign:"center", padding:40, color: C.muted }}><div style={{ fontSize:48 }}>🏆</div><p style={{ marginTop:12 }}>Crée ton premier tournoi!</p></div>
+        : <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+            {data.tournaments.map(t => {
+              const wins = t.games.filter(g => g.points.filter(p=>p.scored==="us").length > g.points.filter(p=>p.scored==="them").length).length;
+              const losses = t.games.filter(g => g.points.filter(p=>p.scored==="them").length > g.points.filter(p=>p.scored==="us").length).length;
+              return (
+                <div key={t.id}
+                  style={{ background: C.card, borderRadius:16, padding:"16px",
+                    border:`1px solid ${C.border}`, transition:"border-color .2s" }}
+                  onMouseEnter={e => e.currentTarget.style.borderColor = C.yellow}
+                  onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+                  {/* clickable area */}
+                  <div onClick={() => setDeepPage({ type:"tournament", id:t.id })} style={{ cursor:"pointer" }}>
+                    <div style={{ display:"flex", justifyContent:"space-between" }}>
+                      <div style={{ flex:1 }}>
+                        <div className="bebas" style={{ fontSize:22, color: C.yellow }}>{t.name}</div>
+                        {t.location && <div style={{ fontSize:13, color: C.muted }}>📍 {t.location}</div>}
+                        {t.date && <div style={{ fontSize:13, color: C.muted }}>📅 {t.date}</div>}
+                        {t.games.length > 0 && <div style={{ fontSize:13, marginTop:4 }}>
+                          <span style={{ color: C.green, fontWeight:700 }}>{wins}V</span>
+                          <span style={{ color: C.muted }}> – </span>
+                          <span style={{ color: C.red, fontWeight:700 }}>{losses}D</span>
+                        </div>}
+                      </div>
+                      <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:4 }}>
+                        <button onClick={e => { e.stopPropagation(); setConfirm({ id:t.id, name:t.name }); }} style={{
+                          background:"none", border:"none", color: C.red, fontSize:16,
+                          cursor:"pointer", padding:"2px 4px", opacity:.7,
+                        }}>🗑</button>
+                        <div style={{ textAlign:"right" }}>
+                          <div className="bebas" style={{ fontSize:28, color: C.accent }}>{t.games.length}</div>
+                          <div style={{ fontSize:12, color: C.muted }}>games</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop:10, display:"flex", flexWrap:"wrap", gap:6 }}>
+                      {t.players.slice(0,8).map(pid => {
+                        const p = data.players.find(x => x.id === pid);
+                        return p ? <span key={pid} style={{ background: (p.gender==="M"?C.accent:C.purple)+"22",
+                          color: p.gender==="M"?C.accent:C.purple, borderRadius:20, padding:"2px 10px", fontSize:12, fontWeight:700 }}>{p.name}</span> : null;
+                      })}
+                      {t.players.length > 8 && <span style={{ color: C.muted, fontSize:12 }}>+{t.players.length-8}</span>}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+      }
+      {showAdd && (
+        <Modal title="Nouveau tournoi" onClose={() => setShowAdd(false)} accent={C.yellow}>
+          <Input label="Nom du tournoi" value={form.name} onChange={v => setForm(f=>({...f,name:v}))} placeholder="ex: Goslingbowl 2026" />
+          <Input label="Lieu (optionnel)" value={form.location} onChange={v => setForm(f=>({...f,location:v}))} placeholder="ex: Parc Jarry" />
+          <Input label="Date de début" type="date" value={form.date} onChange={v => setForm(f=>({...f,date:v}))} />
+          <div style={{ marginBottom:16 }}>
+            <label style={{ fontSize:12, fontWeight:700, color: C.muted, display:"block", marginBottom:8, textTransform:"uppercase" }}>
+              Joueurs ({form.selectedPlayers.length} sélectionnés)
+            </label>
+            {data.players.length === 0
+              ? <p style={{ color: C.muted, fontSize:13 }}>Ajoute des joueurs dans l'onglet Équipe d'abord.</p>
+              : <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+                  {data.players.map(p => {
+                    const sel = form.selectedPlayers.includes(p.id);
+                    const col = p.gender==="M" ? C.accent : C.purple;
+                    const rc = ROLE_CFG[p.role];
+                    return (
+                      <button key={p.id} onClick={() => togglePlayer(p.id)} style={{
+                        padding:"8px 14px", borderRadius:20,
+                        border:`2px solid ${sel ? col : C.border}`,
+                        background: sel ? col+"33" : C.card,
+                        color: sel ? col : C.muted,
+                        fontSize:14, fontWeight:700, cursor:"pointer", fontFamily:"Nunito",
+                      }}>{rc?.icon} {p.name}</button>
+                    );
+                  })}
+                </div>
+            }
+          </div>
+          <Btn onClick={create} color={C.yellow} size="lg" style={{ width:"100%" }}>🏆 Créer le tournoi</Btn>
+        </Modal>
+      )}
+      {confirm && (
+        <ConfirmModal
+          title="Supprimer le tournoi?"
+          message={`"${confirm.name}" et toutes ses games seront supprimés définitivement.`}
+          onConfirm={() => deleteTournament(confirm.id)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── TOURNAMENT DETAIL ────────────────────────────────────────────────────────
+function TournamentDetail({ data, setData, tournament, setDeepPage }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [tab, setTab] = useState("games");
+  const [form, setForm] = useState({ opponent:"", ratioM:4, ratioF:3, weStart:true, date:"" });
+  const [confirmGame, setConfirmGame] = useState(null);
+  const [exporting, setExporting] = useState(false);
+
+  const updatedT = data.tournaments.find(t => t.id === tournament.id);
+  const tPlayers = data.players.filter(p => updatedT.players.includes(p.id));
+
+  const deleteGame = (gid) => {
+    const upd = { ...updatedT, games: updatedT.games.filter(g => g.id !== gid) };
+    const nd = { ...data, tournaments: data.tournaments.map(t => t.id===tournament.id ? upd : t) };
+    setData(nd); save(nd); setConfirmGame(null);
+  };
+
+  const createGame = () => {
+    if (!form.opponent.trim()) return;
+    const g = { id:uid(), opponent:form.opponent, ratioM:parseInt(form.ratioM), ratioF:parseInt(form.ratioF),
+      weStart:form.weStart, date:form.date || updatedT.date, points:[], injuredPlayers:[], createdAt:new Date().toISOString() };
+    const upd = { ...updatedT, games:[...updatedT.games, g] };
+    const nd = { ...data, tournaments:data.tournaments.map(t => t.id===tournament.id ? upd : t) };
+    setData(nd); save(nd); setShowAdd(false);
+    setForm({ opponent:"", ratioM:4, ratioF:3, weStart:true, date:"" });
+  };
+
+  // ── EXCEL EXPORT ──────────────────────────────────────────────────────────
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const XLSX = await import("https://cdn.sheetjs.com/xlsx-0.20.1/package/xlsx.mjs");
+
+      const wb = XLSX.utils.book_new();
+
+      // helper: set cell style
+      const sty = (bold=false, bg=null, color="000000", sz=11, align="left", wrap=false) => ({
+        font:{ bold, sz, color:{ rgb: color } },
+        fill: bg ? { fgColor:{ rgb: bg }, patternType:"solid" } : undefined,
+        alignment:{ horizontal:align, vertical:"center", wrapText:wrap },
+        border:{ top:{style:"thin",color:{rgb:"CCCCCC"}}, bottom:{style:"thin",color:{rgb:"CCCCCC"}},
+          left:{style:"thin",color:{rgb:"CCCCCC"}}, right:{style:"thin",color:{rgb:"CCCCCC"}} },
+      });
+
+      const calcAll = (games) => {
+        const stats = {};
+        tPlayers.forEach(p => { stats[p.id] = { points:0,assists:0,drops:0,throwaways:0,defenses:0,pointsPlayed:0,stars:[],plusMinus:0 }; });
+        games.forEach(g => {
+          g.points.forEach(pt => {
+            pt.players.forEach(pid => {
+              if(!stats[pid]) return;
+              stats[pid].pointsPlayed++;
+              if(pt.scored==="us")   stats[pid].plusMinus++;
+              if(pt.scored==="them") stats[pid].plusMinus--;
+            });
+            pt.events.forEach(ev => {
+              if(!ev.playerId||!stats[ev.playerId]) return;
+              if(ev.type==="point")     stats[ev.playerId].points++;
+              if(ev.type==="assist")    stats[ev.playerId].assists++;
+              if(ev.type==="drop")      stats[ev.playerId].drops++;
+              if(ev.type==="throwaway") stats[ev.playerId].throwaways++;
+              if(ev.type==="defense")   stats[ev.playerId].defenses++;
+              if(ev.type==="star")      stats[ev.playerId].stars.push(ev.comment||"Belle action");
+            });
+          });
+        });
+        return stats;
+      };
+
+      // ── ONGLET 1 : RÉSUMÉ TOURNOI ──────────────────────────────────────
+      const resumeData = [
+        ["🏆 RÉSUMÉ DU TOURNOI","","","","",""],
+        ["Tournoi", updatedT.name,"","","",""],
+        ["Lieu", updatedT.location||"-","","","",""],
+        ["Date", updatedT.date||"-","","","",""],
+        ["Joueurs", tPlayers.length,"","","",""],
+        ["","","","","",""],
+        ["GAME","DATE","ADVERSAIRE","NOUS","EUX","RÉSULTAT"],
+      ];
+      let wins=0, losses=0, ties=0;
+      updatedT.games.forEach((g,i) => {
+        const us = g.points.filter(p=>p.scored==="us").length;
+        const them = g.points.filter(p=>p.scored==="them").length;
+        const res = us>them?"✅ VICTOIRE":them>us?"❌ DÉFAITE":"🤝 ÉGALITÉ";
+        if(us>them) wins++; else if(them>us) losses++; else ties++;
+        resumeData.push([`Game ${i+1}`, g.date||"-", g.opponent, us, them, res]);
+      });
+      resumeData.push(["","","","","",""]);
+      resumeData.push(["BILAN","",`${wins}V - ${losses}D - ${ties}N`,"","",""]);
+      const wsResume = XLSX.utils.aoa_to_sheet(resumeData);
+      wsResume["!cols"] = [{wch:12},{wch:14},{wch:20},{wch:8},{wch:8},{wch:16}];
+      // styles
+      ["A1","B1","C1","D1","E1","F1"].forEach(c => { if(wsResume[c]) wsResume[c].s = sty(true,"0F1923","00E5FF",16,"center"); });
+      ["A7","B7","C7","D7","E7","F7"].forEach(c => { if(wsResume[c]) wsResume[c].s = sty(true,"233044","FFEA00",11,"center"); });
+      XLSX.utils.book_append_sheet(wb, wsResume, "📋 Résumé");
+
+      // ── ONGLET 2 : STATS JOUEURS (TOURNOI COMPLET) ─────────────────────
+      const stats = calcAll(updatedT.games);
+      const sorted = tPlayers.slice().sort((a,b)=>
+        (stats[b.id].points+stats[b.id].assists+stats[b.id].defenses) -
+        (stats[a.id].points+stats[a.id].assists+stats[a.id].defenses));
+
+      const joueurData = [
+        ["🏅 STATS JOUEURS — TOURNOI COMPLET","","","","","","","","","",""],
+        ["#","JOUEUR","GENRE","RÔLE","POINTS","ASSISTS","DROPS","THROWAWAYS","DÉFENSES","⭐ ÉTOILES","PTS JOUÉS","+/-"],
+      ];
+      sorted.forEach((p,i) => {
+        const s = stats[p.id];
+        const rc = ROLE_CFG[p.role];
+        joueurData.push([
+          i+1, p.name, p.gender==="M"?"♂ Homme":"♀ Femme", rc?.label||"-",
+          s.points, s.assists, s.drops, s.throwaways, s.defenses,
+          s.stars.length, s.pointsPlayed, s.plusMinus >= 0 ? `+${s.plusMinus}` : s.plusMinus,
+        ]);
+      });
+      // MVP row
+      const mvp = sorted[0];
+      if(mvp){ joueurData.push(["","","","","","","","","","","",""]); joueurData.push(["🏆 MVP",mvp.name,"","","","","","","","","",""]); }
+
+      const wsJoueurs = XLSX.utils.aoa_to_sheet(joueurData);
+      wsJoueurs["!cols"] = [{wch:4},{wch:16},{wch:12},{wch:10},{wch:8},{wch:8},{wch:8},{wch:13},{wch:10},{wch:10},{wch:11},{wch:6}];
+      ["A1","B1","C1","D1","E1","F1","G1","H1","I1","J1","K1","L1"].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(true,"0F1923","00E5FF",14,"center"); });
+      ["A2","B2","C2","D2","E2","F2","G2","H2","I2","J2","K2","L2"].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(true,"233044","FFEA00",11,"center"); });
+      sorted.forEach((p,i) => {
+        const row = i+3;
+        const s = stats[p.id];
+        const bg = i===0?"FFD70022":i===1?"C0C0C022":i===2?"CD7F3222":"1A2634";
+        [`A${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(true,bg,"E8F4FD",11,"center"); });
+        [`E${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(s.points>0,bg,"00E676",11,"center"); });
+        [`F${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(s.assists>0,bg,"00B0FF",11,"center"); });
+        [`G${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(false,bg,s.drops>2?"FF1744":"E8F4FD",11,"center"); });
+        [`H${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(false,bg,s.throwaways>2?"FF1744":"E8F4FD",11,"center"); });
+        [`J${row}`].forEach(c => { if(wsJoueurs[c]) wsJoueurs[c].s = sty(s.stars.length>0,bg,"FFEA00",11,"center"); });
+      });
+      XLSX.utils.book_append_sheet(wb, wsJoueurs, "🏅 Stats Joueurs");
+
+      // ── ONGLET 3 : STATS PAR GAME ──────────────────────────────────────
+      const gameData = [["📊 STATS PAR GAME","","","","","","","","","","",""]];
+      updatedT.games.forEach((g,gi) => {
+        const us = g.points.filter(p=>p.scored==="us").length;
+        const them = g.points.filter(p=>p.scored==="them").length;
+        gameData.push([""]);
+        gameData.push([`GAME ${gi+1} — vs ${g.opponent} | ${us} - ${them} | ${g.date||""}`,"","","","","","","","","","",""]);
+        gameData.push(["JOUEUR","RÔLE","GENRE","POINTS","ASSISTS","DROPS","THROWAWAYS","DÉFENSES","⭐","PTS JOUÉS","+/-",""]);
+        const gStats = calcAll([g]);
+        const gSorted = tPlayers.slice().sort((a,b)=>(gStats[b.id].points+gStats[b.id].assists)-(gStats[a.id].points+gStats[a.id].assists));
+        gSorted.forEach(p => {
+          const s = gStats[p.id];
+          const rc = ROLE_CFG[p.role];
+          gameData.push([p.name, rc?.label, p.gender==="M"?"♂":"♀", s.points||0, s.assists||0, s.drops||0, s.throwaways||0, s.defenses||0, s.stars.length||0, s.pointsPlayed, s.plusMinus>=0?`+${s.plusMinus}`:s.plusMinus,""]);
+        });
+      });
+      const wsGames = XLSX.utils.aoa_to_sheet(gameData);
+      wsGames["!cols"] = [{wch:16},{wch:10},{wch:8},{wch:8},{wch:8},{wch:8},{wch:13},{wch:10},{wch:6},{wch:11},{wch:6},{wch:4}];
+      XLSX.utils.book_append_sheet(wb, wsGames, "📊 Stats par Game");
+
+      // ── ONGLET 4 : STATS PAR JOURNÉE ──────────────────────────────────
+      const gamesByDate2 = {};
+      updatedT.games.forEach(g => { const d=g.date||"Sans date"; if(!gamesByDate2[d]) gamesByDate2[d]=[]; gamesByDate2[d].push(g); });
+      const dayData = [["📅 STATS PAR JOURNÉE","","","","","","","","","","",""]];
+      Object.entries(gamesByDate2).sort().forEach(([date, games]) => {
+        dayData.push([""]);
+        dayData.push([`📅 ${date}`,"","","","","","","","","","",""]);
+        dayData.push(["JOUEUR","RÔLE","POINTS","ASSISTS","DROPS","THROWAWAYS","DÉFENSES","⭐","PTS JOUÉS","+/-","",""]);
+        const dStats = calcAll(games);
+        const dSorted = tPlayers.slice().sort((a,b)=>(dStats[b.id].points+dStats[b.id].assists)-(dStats[a.id].points+dStats[a.id].assists));
+        dSorted.forEach(p => {
+          const s = dStats[p.id];
+          const rc = ROLE_CFG[p.role];
+          dayData.push([p.name, rc?.label, s.points||0, s.assists||0, s.drops||0, s.throwaways||0, s.defenses||0, s.stars.length||0, s.pointsPlayed, s.plusMinus>=0?`+${s.plusMinus}`:s.plusMinus,"",""]);
+        });
+      });
+      const wsDay = XLSX.utils.aoa_to_sheet(dayData);
+      wsDay["!cols"] = [{wch:16},{wch:10},{wch:8},{wch:8},{wch:8},{wch:13},{wch:10},{wch:6},{wch:11},{wch:6},{wch:4},{wch:4}];
+      XLSX.utils.book_append_sheet(wb, wsDay, "📅 Stats par Journée");
+
+      // ── ONGLET 5 : STATS PAR RÔLE ─────────────────────────────────────
+      const roleData = [["🎭 STATS PAR RÔLE","","","","","","","",""]];
+      roleData.push([""]);
+      const allStats = calcAll(updatedT.games);
+      Object.entries(ROLE_CFG).forEach(([role, cfg]) => {
+        const rolePlayers = tPlayers.filter(p => p.role===role);
+        if(rolePlayers.length===0) return;
+        roleData.push([`${cfg.icon} ${cfg.label.toUpperCase()}S (${rolePlayers.length} joueurs)`,"","","","","","","",""]);
+        roleData.push(["JOUEUR","POINTS","ASSISTS","DROPS","THROWAWAYS","DÉFENSES","⭐","PTS JOUÉS","+/-"]);
+        let totPts=0,totAst=0,totDrp=0,totTa=0,totDef=0;
+        rolePlayers.sort((a,b)=>(allStats[b.id].points+allStats[b.id].assists)-(allStats[a.id].points+allStats[a.id].assists)).forEach(p => {
+          const s = allStats[p.id];
+          totPts+=s.points; totAst+=s.assists; totDrp+=s.drops; totTa+=s.throwaways; totDef+=s.defenses;
+          roleData.push([p.name, s.points||0, s.assists||0, s.drops||0, s.throwaways||0, s.defenses||0, s.stars.length||0, s.pointsPlayed, s.plusMinus>=0?`+${s.plusMinus}`:s.plusMinus]);
+        });
+        roleData.push([`TOTAL ${cfg.label}s`, totPts, totAst, totDrp, totTa, totDef,"","",""]);
+        roleData.push([""]);
+      });
+      const wsRole = XLSX.utils.aoa_to_sheet(roleData);
+      wsRole["!cols"] = [{wch:18},{wch:8},{wch:8},{wch:8},{wch:13},{wch:10},{wch:6},{wch:11},{wch:6}];
+      XLSX.utils.book_append_sheet(wb, wsRole, "🎭 Stats par Rôle");
+
+      // ── ONGLET 6 : RATIO ABBA ─────────────────────────────────────────
+      const abbaData = [["⚖️ PERFORMANCE PAR RATIO ABBA","","","","",""]];
+      abbaData.push(["RATIO","GAMES","POINTS GAGNÉS","POINTS PERDUS","% VICTOIRE",""]);
+      const ratioMap = {};
+      updatedT.games.forEach(g => {
+        const key = `${g.ratioM}H/${g.ratioF}F`;
+        if(!ratioMap[key]) ratioMap[key] = { games:0, won:0, lost:0 };
+        ratioMap[key].games++;
+        const us = g.points.filter(p=>p.scored==="us").length;
+        const them = g.points.filter(p=>p.scored==="them").length;
+        ratioMap[key].won += us;
+        ratioMap[key].lost += them;
+      });
+      Object.entries(ratioMap).forEach(([ratio, r]) => {
+        const total = r.won + r.lost;
+        const pct = total > 0 ? Math.round(r.won/total*100) : 0;
+        abbaData.push([ratio, r.games, r.won, r.lost, `${pct}%`, pct>=50?"✅":"❌"]);
+      });
+      const wsAbba = XLSX.utils.aoa_to_sheet(abbaData);
+      wsAbba["!cols"] = [{wch:14},{wch:8},{wch:16},{wch:16},{wch:12},{wch:6}];
+      XLSX.utils.book_append_sheet(wb, wsAbba, "⚖️ Ratio ABBA");
+
+      // ── ONGLET 7 : LIGNES GAGNANTES ───────────────────────────────────
+      const lineMap = {};
+      updatedT.games.forEach(g => {
+        g.points.forEach(pt => {
+          if(!pt.scored) return;
+          const key = [...pt.players].sort().join("|");
+          if(!lineMap[key]) lineMap[key] = { players:pt.players, won:0, lost:0 };
+          if(pt.scored==="us") lineMap[key].won++;
+          else lineMap[key].lost++;
+        });
+      });
+      const linesSorted = Object.values(lineMap)
+        .filter(l => l.won+l.lost >= 2)
+        .sort((a,b) => (b.won/(b.won+b.lost)) - (a.won/(a.won+a.lost)));
+      const lineData = [["🔥 LIGNES GAGNANTES (min. 2 points joués)","","","","",""]];
+      lineData.push(["JOUEURS SUR LA LIGNE","PTS GAGNÉS","PTS PERDUS","TOTAL","% WIN",""]);
+      linesSorted.slice(0,20).forEach(l => {
+        const names = l.players.map(id => tPlayers.find(p=>p.id===id)?.name||"?").join(", ");
+        const total = l.won+l.lost;
+        const pct = Math.round(l.won/total*100);
+        lineData.push([names, l.won, l.lost, total, `${pct}%`, pct>=60?"🔥":pct>=50?"✅":"❌"]);
+      });
+      const wsLines = XLSX.utils.aoa_to_sheet(lineData);
+      wsLines["!cols"] = [{wch:50},{wch:12},{wch:12},{wch:8},{wch:8},{wch:6}];
+      XLSX.utils.book_append_sheet(wb, wsLines, "🔥 Lignes Gagnantes");
+
+      // ── ONGLET 8 : MOMENTS ÉTOILES ────────────────────────────────────
+      const starData = [["⭐ MOMENTS ÉTOILES","","","",""]];
+      starData.push(["GAME","POINT #","JOUEUR","RÔLE","COMMENTAIRE"]);
+      updatedT.games.forEach((g,gi) => {
+        g.points.forEach(pt => {
+          pt.events.filter(ev=>ev.type==="star").forEach(ev => {
+            const p = tPlayers.find(x=>x.id===ev.playerId);
+            const rc = ROLE_CFG[p?.role];
+            starData.push([`Game ${gi+1} vs ${g.opponent}`, `#${pt.number}`, p?.name||"?", rc?.label||"-", ev.comment||"Belle action"]);
+          });
+        });
+      });
+      const wsStars = XLSX.utils.aoa_to_sheet(starData);
+      wsStars["!cols"] = [{wch:22},{wch:10},{wch:16},{wch:10},{wch:50}];
+      ["A1","B1","C1","D1","E1"].forEach(c => { if(wsStars[c]) wsStars[c].s = sty(true,"0F1923","FFEA00",14,"center"); });
+      ["A2","B2","C2","D2","E2"].forEach(c => { if(wsStars[c]) wsStars[c].s = sty(true,"233044","FFEA00",11,"center"); });
+      XLSX.utils.book_append_sheet(wb, wsStars, "⭐ Étoiles");
+
+      // ── ONGLET 9 : DÉTAIL POINTS ──────────────────────────────────────
+      const ptData = [["📋 DÉTAIL POINT PAR POINT","","","","","",""]];
+      ptData.push(["GAME","DATE","ADVERSAIRE","POINT #","LIGNE","RÉSULTAT","ACTIONS"]);
+      updatedT.games.forEach((g,gi) => {
+        g.points.forEach(pt => {
+          const line = pt.players.map(id=>tPlayers.find(p=>p.id===id)?.name||"?").join(", ");
+          const res = pt.scored==="us"?"✅ NOUS":pt.scored==="them"?"❌ EUX":"⏳ En cours";
+          const actions = pt.events.map(ev => {
+            const cfg = EVENT_TYPES.find(e=>e.type===ev.type);
+            return ev.type==="star" ? `⭐ ${ev.playerName}: ${ev.comment}` : `${cfg?.icon||""} ${ev.playerName}`;
+          }).join(" → ");
+          ptData.push([`Game ${gi+1}`, g.date||"-", g.opponent, `#${pt.number}`, line, res, actions]);
+        });
+      });
+      const wsPts = XLSX.utils.aoa_to_sheet(ptData);
+      wsPts["!cols"] = [{wch:10},{wch:12},{wch:16},{wch:8},{wch:40},{wch:12},{wch:60}];
+      XLSX.utils.book_append_sheet(wb, wsPts, "📋 Détail Points");
+
+      // ── EXPORT ────────────────────────────────────────────────────────
+      const fname = `${updatedT.name.replace(/[^a-z0-9]/gi,"_")}_stats.xlsx`;
+      XLSX.writeFile(wb, fname, { bookType:"xlsx", type:"binary" });
+
+    } catch(e) {
+      console.error(e);
+      alert("Erreur lors de l'export: " + e.message);
+    }
+    setExporting(false);
+  };
+
+  // ── STATS ──
+  const calcPlayerStats = (scope) => {
+    // scope: "tournament" = all games, or a gameId
+    const games = scope === "tournament" ? updatedT.games : updatedT.games.filter(g => g.id === scope);
+    const stats = {};
+    tPlayers.forEach(p => { stats[p.id] = { points:0, assists:0, drops:0, throwaways:0, defenses:0, pointsPlayed:0, stars:[] }; });
+    games.forEach(g => {
+      g.points.forEach(pt => {
+        pt.players.forEach(pid => { if (stats[pid]) stats[pid].pointsPlayed++; });
+        pt.events.forEach(ev => {
+          if (!ev.playerId || !stats[ev.playerId]) return;
+          if (ev.type === "point")     stats[ev.playerId].points++;
+          if (ev.type === "assist")    stats[ev.playerId].assists++;
+          if (ev.type === "drop")      stats[ev.playerId].drops++;
+          if (ev.type === "throwaway") stats[ev.playerId].throwaways++;
+          if (ev.type === "defense")   stats[ev.playerId].defenses++;
+          if (ev.type === "star")      stats[ev.playerId].stars.push(ev.comment || "Belle action");
+        });
+      });
+    });
+    return stats;
+  };
+
+  const StatsTable = ({ scope }) => {
+    const stats = calcPlayerStats(scope);
+    const sorted = tPlayers.slice().sort((a,b) => (stats[b.id].points + stats[b.id].assists) - (stats[a.id].points + stats[a.id].assists));
+    const allStars = sorted.flatMap(p => stats[p.id].stars.map(c => ({ player: p, comment: c })));
+    return (
+      <div>
+        <div style={{ overflowX:"auto" }}>
+          <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+            <thead>
+              <tr style={{ color: C.muted }}>
+                <th style={{ textAlign:"left", padding:"8px 6px", borderBottom:`1px solid ${C.border}` }}>Joueur</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>🙌</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>👐</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>😬</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>💨</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>🛡</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>⭐</th>
+                <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>Joués</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map(p => {
+                const s = stats[p.id];
+                const rc = ROLE_CFG[p.role];
+                return (
+                  <tr key={p.id} style={{ borderBottom:`1px solid ${C.border}22` }}>
+                    <td style={{ padding:"8px 6px" }}>
+                      <div style={{ fontWeight:700 }}>{p.name}</div>
+                      <div style={{ fontSize:11, color: rc?.color }}>{rc?.icon} {rc?.label}</div>
+                    </td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.green, fontWeight:700 }}>{s.points||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color:"#00b0ff", fontWeight:700 }}>{s.assists||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.orange }}>{s.drops||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.red }}>{s.throwaways||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.purple }}>{s.defenses||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.yellow, fontWeight:700 }}>{s.stars.length||"-"}</td>
+                    <td style={{ textAlign:"center", padding:"8px 4px", color: C.muted }}>{s.pointsPlayed}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {allStars.length > 0 && (
+          <div style={{ marginTop:20 }}>
+            <div className="bebas" style={{ fontSize:16, color: C.yellow, marginBottom:10, letterSpacing:.5 }}>⭐ MOMENTS ÉTOILES</div>
+            <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+              {allStars.map((s, i) => {
+                const rc = ROLE_CFG[s.player.role];
+                return (
+                  <div key={i} style={{ background: C.yellow+"11", border:`1px solid ${C.yellow}33`, borderRadius:12, padding:"10px 14px", display:"flex", gap:10, alignItems:"flex-start" }}>
+                    <div style={{ width:32, height:32, borderRadius:"50%", background: s.player.gender==="M" ? C.accent : C.purple, display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:900, color:"#000", flexShrink:0 }}>
+                      {s.player.name[0]?.toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight:800, fontSize:13, color: C.yellow }}>{s.player.name} <span style={{ color: rc?.color, fontWeight:400, fontSize:11 }}>{rc?.icon} {rc?.label}</span></div>
+                      <div style={{ fontSize:13, color: C.text, marginTop:2, lineHeight:1.4 }}>{s.comment}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // group games by date
+  const gamesByDate = {};
+  updatedT.games.forEach(g => {
+    const d = g.date || "Sans date";
+    if (!gamesByDate[d]) gamesByDate[d] = [];
+    gamesByDate[d].push(g);
+  });
+
+  return (
+    <div style={{ padding:"20px 16px 90px" }}>
+      <button onClick={() => setDeepPage(null)} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:12, fontFamily:"Nunito", fontWeight:700 }}>← Retour</button>
+      <div style={{ marginBottom:16, display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+        <div>
+          <h1 className="bebas" style={{ fontSize:32, color: C.yellow }}>{updatedT.name}</h1>
+          {updatedT.location && <div style={{ color: C.muted, fontSize:13 }}>📍 {updatedT.location}</div>}
+        </div>
+        <Btn onClick={exportExcel} disabled={exporting} color={C.green} size="sm" style={{ marginTop:4 }}>
+          {exporting ? "⏳..." : "📥 Excel"}
+        </Btn>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display:"flex", gap:8, marginBottom:20 }}>
+        {[["games","🥏 Games"], ["stats","📊 Stats tournoi"]].map(([id,lbl]) => (
+          <button key={id} onClick={() => setTab(id)} style={{
+            flex:1, padding:"10px", borderRadius:12, border:`2px solid ${tab===id ? C.accent : C.border}`,
+            background: tab===id ? C.accent+"22" : C.card, color: tab===id ? C.accent : C.muted,
+            fontSize:14, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+          }}>{lbl}</button>
+        ))}
+      </div>
+
+      {tab === "stats" && (
+        <div>
+          <div style={{ background: C.card, borderRadius:14, padding:16, border:`1px solid ${C.border}` }}>
+            <div className="bebas" style={{ fontSize:18, color: C.accent, marginBottom:12 }}>STATS CUMULATIVES — TOURNOI</div>
+            <StatsTable scope="tournament" />
+          </div>
+        </div>
+      )}
+
+      {tab === "games" && (
+        <>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+            <h2 className="bebas" style={{ fontSize:22, color: C.text }}>GAMES ({updatedT.games.length})</h2>
+            <Btn onClick={() => setShowAdd(true)} color={C.green} size="sm">+ Game</Btn>
+          </div>
+
+          {updatedT.games.length === 0
+            ? <div style={{ textAlign:"center", padding:40, color: C.muted }}><div style={{ fontSize:48 }}>🥏</div><p style={{ marginTop:12 }}>Lance la première game!</p></div>
+            : Object.entries(gamesByDate).sort().map(([date, games]) => (
+                <div key={date} style={{ marginBottom:20 }}>
+                  <div style={{ fontSize:12, fontWeight:700, color: C.yellow, textTransform:"uppercase", letterSpacing:1, marginBottom:8, paddingLeft:4 }}>
+                    📅 {date}
+                  </div>
+                  <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                    {games.map(g => {
+                      const us = g.points.filter(p=>p.scored==="us").length;
+                      const them = g.points.filter(p=>p.scored==="them").length;
+                      const injured = (g.injuredPlayers||[]).length;
+                      return (
+                        <div key={g.id}
+                          style={{ background: C.card, borderRadius:14, padding:"14px", border:`1px solid ${C.border}`,
+                            display:"flex", flexDirection:"column", gap:8 }}
+                          onMouseEnter={e => e.currentTarget.style.borderColor = C.green}
+                          onMouseLeave={e => e.currentTarget.style.borderColor = C.border}>
+                          {/* clickable area */}
+                          <div onClick={() => setDeepPage({ type:"game", tId:tournament.id, gId:g.id })} style={{ display:"flex", alignItems:"center", gap:16, cursor:"pointer" }}>
+                            <div style={{ flex:1 }}>
+                              <div className="bebas" style={{ fontSize:20 }}>vs {g.opponent}</div>
+                              <div style={{ fontSize:12, color: C.muted }}>{g.ratioM}H/{g.ratioF}F · ABBA · {g.points.length} pts joués</div>
+                              {injured > 0 && <div style={{ fontSize:12, color: C.red }}>🤕 {injured} blessé(s)</div>}
+                            </div>
+                            <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:6 }}>
+                              <button onClick={e => { e.stopPropagation(); setConfirmGame({ id:g.id, opponent:g.opponent }); }} style={{
+                                background:"none", border:"none", color: C.red, fontSize:16,
+                                cursor:"pointer", padding:"2px 4px", opacity:.7,
+                              }}>🗑</button>
+                              <div style={{ display:"flex", gap:6, alignItems:"center" }}>
+                                <span className="bebas" style={{ fontSize:32, color: us>=them ? C.green : C.muted }}>{us}</span>
+                                <span style={{ color: C.muted }}>–</span>
+                                <span className="bebas" style={{ fontSize:32, color: them>us ? C.red : C.muted }}>{them}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+          }
+        </>
+      )}
+
+      {showAdd && (
+        <Modal title="Nouvelle game" onClose={() => setShowAdd(false)} accent={C.green}>
+          <Input label="Équipe adverse" value={form.opponent} onChange={v => setForm(f=>({...f,opponent:v}))} placeholder="ex: Les Tornades" />
+          <Input label="Date de la game" type="date" value={form.date} onChange={v => setForm(f=>({...f,date:v}))} />
+          <div style={{ marginBottom:14 }}>
+            <label style={{ fontSize:12, fontWeight:700, color: C.muted, display:"block", marginBottom:8, textTransform:"uppercase" }}>Ratio de départ (ABBA)</label>
+            <div style={{ display:"flex", gap:10, alignItems:"center" }}>
+              <div style={{ flex:1 }}>
+                <label style={{ fontSize:12, color: C.accent }}>♂ Hommes</label>
+                <select value={form.ratioM} onChange={e => setForm(f=>({...f,ratioM:e.target.value}))} style={{ width:"100%", background: C.card, border:`1px solid ${C.border}`, borderRadius:10, padding:"10px", color: C.text, fontSize:16, fontFamily:"Nunito" }}>
+                  {[1,2,3,4,5,6].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+              <div style={{ color: C.muted, fontSize:20, marginTop:18 }}>/</div>
+              <div style={{ flex:1 }}>
+                <label style={{ fontSize:12, color: C.purple }}>♀ Femmes</label>
+                <select value={form.ratioF} onChange={e => setForm(f=>({...f,ratioF:e.target.value}))} style={{ width:"100%", background: C.card, border:`1px solid ${C.border}`, borderRadius:10, padding:"10px", color: C.text, fontSize:16, fontFamily:"Nunito" }}>
+                  {[1,2,3,4,5,6].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+          <ToggleGroup label="Qui commence avec le disque?" value={form.weStart} onChange={v => setForm(f=>({...f,weStart:v}))}
+            options={[[true,"🥏 Nous", C.green],[false,"😤 Eux", C.red]]} />
+          <Btn onClick={createGame} color={C.green} size="lg" style={{ width:"100%" }}>🥏 Lancer la game!</Btn>
+        </Modal>
+      )}
+      {confirmGame && (
+        <ConfirmModal
+          title="Supprimer la game?"
+          message={`La game contre "${confirmGame.opponent}" et tous ses points seront supprimés définitivement.`}
+          onConfirm={() => deleteGame(confirmGame.id)}
+          onCancel={() => setConfirmGame(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── POWERLINE ALGO ──────────────────────────────────────────────────────────
+function buildPowerline(available, allPoints, ratioM, ratioF) {
+  const total = ratioM + ratioF;
+  // Score each player: points + assists - drops - throwaways + defenses
+  const scored = pid => {
+    let s = 0;
+    allPoints.forEach(pt => {
+      pt.events.forEach(ev => {
+        if (ev.playerId !== pid) return;
+        if (ev.type === "point")     s += 3;
+        if (ev.type === "assist")    s += 2;
+        if (ev.type === "defense")   s += 1;
+        if (ev.type === "drop")      s -= 1;
+        if (ev.type === "throwaway") s -= 2;
+      });
+    });
+    return s;
+  };
+
+  const men   = available.filter(p => p.gender === "M").map(p => ({ ...p, score: scored(p.id) })).sort((a,b) => b.score - a.score);
+  const women = available.filter(p => p.gender === "F").map(p => ({ ...p, score: scored(p.id) })).sort((a,b) => b.score - a.score);
+
+  // Pick best by role distribution
+  const pickByRole = (pool, count, preferRoles) => {
+    const picked = [];
+    // First pass: preferred roles
+    for (const role of preferRoles) {
+      const candidates = pool.filter(p => p.role === role && !picked.find(x => x.id === p.id));
+      if (candidates.length && picked.length < count) picked.push(candidates[0]);
+    }
+    // Fill remainder with best score
+    const remaining = pool.filter(p => !picked.find(x => x.id === p.id));
+    while (picked.length < count && remaining.length) {
+      picked.push(remaining.shift());
+    }
+    return picked;
+  };
+
+  const selectedM = pickByRole(men, ratioM, ["handler","hybrid","cutter"]);
+  const selectedF = pickByRole(women, ratioF, ["handler","hybrid","cutter"]);
+  return [...selectedM, ...selectedF];
+}
+
+// ─── GAME DETAIL ──────────────────────────────────────────────────────────────
+function GameDetail({ data, setData, tournament, game, setDeepPage }) {
+  const [showNewPoint, setShowNewPoint] = useState(false);
+  const [showPowerline, setShowPowerline] = useState(false);
+  const [activePointId, setActivePointId] = useState(null);
+  const [showInjury, setShowInjury] = useState(false);
+  const [tab, setTab] = useState("points"); // points | stats
+
+  const updatedT = data.tournaments.find(t => t.id === tournament.id);
+  const updatedG = updatedT?.games.find(g => g.id === game.id);
+  const tPlayers = data.players.filter(p => updatedT.players.includes(p.id));
+  const injured = updatedG?.injuredPlayers || [];
+  const available = tPlayers.filter(p => !injured.includes(p.id));
+  const us   = updatedG?.points.filter(p => p.scored==="us").length || 0;
+  const them = updatedG?.points.filter(p => p.scored==="them").length || 0;
+
+  const updateGame = (newG) => {
+    const newT = { ...updatedT, games:updatedT.games.map(g => g.id===game.id ? newG : g) };
+    const nd = { ...data, tournaments:data.tournaments.map(t => t.id===tournament.id ? newT : t) };
+    setData(nd); save(nd);
+  };
+
+  const addPoint = (selectedPlayerIds) => {
+    const pt = { id:uid(), number:(updatedG.points.length+1), players:selectedPlayerIds, events:[], scored:null };
+    updateGame({ ...updatedG, points:[...updatedG.points, pt] });
+    setShowNewPoint(false); setShowPowerline(false);
+    setActivePointId(pt.id);
+  };
+
+  const updatePoint = (ptId, updated) => {
+    updateGame({ ...updatedG, points:updatedG.points.map(p => p.id===ptId ? updated : p) });
+  };
+
+  const toggleInjury = (pid) => {
+    const cur = updatedG.injuredPlayers || [];
+    const newInj = cur.includes(pid) ? cur.filter(x => x!==pid) : [...cur, pid];
+    updateGame({ ...updatedG, injuredPlayers:newInj });
+  };
+
+  // Per-game stats
+  const calcStats = () => {
+    const stats = {};
+    tPlayers.forEach(p => { stats[p.id] = { points:0, assists:0, drops:0, throwaways:0, defenses:0, pointsPlayed:0, stars:[] }; });
+    updatedG.points.forEach(pt => {
+      pt.players.forEach(pid => { if (stats[pid]) stats[pid].pointsPlayed++; });
+      pt.events.forEach(ev => {
+        if (!ev.playerId || !stats[ev.playerId]) return;
+        if (ev.type==="point")     stats[ev.playerId].points++;
+        if (ev.type==="assist")    stats[ev.playerId].assists++;
+        if (ev.type==="drop")      stats[ev.playerId].drops++;
+        if (ev.type==="throwaway") stats[ev.playerId].throwaways++;
+        if (ev.type==="defense")   stats[ev.playerId].defenses++;
+        if (ev.type==="star")      stats[ev.playerId].stars.push(ev.comment || "Belle action");
+      });
+    });
+    return stats;
+  };
+
+  if (activePointId) {
+    const pt = updatedG.points.find(p => p.id===activePointId);
+    if (pt) return <PointTracker point={pt} tPlayers={tPlayers} injured={injured}
+      onUpdate={upd => updatePoint(activePointId, upd)} onClose={() => setActivePointId(null)} game={updatedG} />;
+  }
+
+  const powerlineSuggestion = showPowerline ? buildPowerline(available, updatedG.points, updatedG.ratioM, updatedG.ratioF) : null;
+
+  return (
+    <div style={{ padding:"20px 16px 90px" }}>
+      <button onClick={() => setDeepPage({ type:"tournament", id:tournament.id })} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:12, fontFamily:"Nunito", fontWeight:700 }}>← Retour tournoi</button>
+
+      {/* Score */}
+      <div style={{ background: C.card, borderRadius:16, padding:"16px 20px", marginBottom:16, border:`1px solid ${C.border}`, textAlign:"center" }}>
+        <div style={{ color: C.muted, fontSize:13, marginBottom:4 }}>vs {updatedG.opponent} · {updatedG.ratioM}H/{updatedG.ratioF}F · ABBA</div>
+        <div style={{ display:"flex", justifyContent:"center", alignItems:"center", gap:16 }}>
+          <div><div style={{ fontSize:11, color: C.green, fontWeight:700 }}>NOUS</div>
+            <div className="bebas" style={{ fontSize:60, color: C.green, lineHeight:1 }}>{us}</div></div>
+          <div className="bebas" style={{ fontSize:40, color: C.muted }}>–</div>
+          <div><div style={{ fontSize:11, color: C.red, fontWeight:700 }}>{updatedG.opponent}</div>
+            <div className="bebas" style={{ fontSize:60, color: C.red, lineHeight:1 }}>{them}</div></div>
+        </div>
+        {injured.length > 0 && (
+          <div style={{ marginTop:8, fontSize:12, color: C.red }}>
+            🤕 Blessés: {injured.map(id => tPlayers.find(p=>p.id===id)?.name).filter(Boolean).join(", ")}
+          </div>
+        )}
+      </div>
+
+      {/* Action buttons */}
+      <div style={{ display:"flex", gap:8, marginBottom:16 }}>
+        <Btn onClick={() => setShowNewPoint(true)} color={C.accent} style={{ flex:2 }}>⚡ + Point</Btn>
+        <Btn onClick={() => setShowPowerline(true)} color={C.yellow} style={{ flex:2 }}>⚡ Powerline</Btn>
+        <Btn onClick={() => setShowInjury(true)} color={C.red} style={{ flex:1 }}>🤕</Btn>
+      </div>
+
+      {/* Tabs */}
+      <div style={{ display:"flex", gap:8, marginBottom:16 }}>
+        {[["points","🥏 Points"], ["stats","📊 Stats game"]].map(([id,lbl]) => (
+          <button key={id} onClick={() => setTab(id)} style={{
+            flex:1, padding:"9px", borderRadius:12, border:`2px solid ${tab===id ? C.accent : C.border}`,
+            background: tab===id ? C.accent+"22" : C.card, color: tab===id ? C.accent : C.muted,
+            fontSize:13, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+          }}>{lbl}</button>
+        ))}
+      </div>
+
+      {tab === "stats" && (
+        <div style={{ background: C.card, borderRadius:14, padding:16, border:`1px solid ${C.border}` }}>
+          <div className="bebas" style={{ fontSize:18, color: C.accent, marginBottom:12 }}>STATS — CETTE GAME</div>
+          <div style={{ overflowX:"auto" }}>
+            <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+              <thead>
+                <tr style={{ color: C.muted }}>
+                  <th style={{ textAlign:"left", padding:"8px 6px", borderBottom:`1px solid ${C.border}` }}>Joueur</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>🙌</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>👐</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>😬</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>💨</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>🛡</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>⭐</th>
+                  <th style={{ padding:"8px 4px", borderBottom:`1px solid ${C.border}` }}>Joués</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(() => {
+                  const stats = calcStats();
+                  return tPlayers.slice().sort((a,b) => (stats[b.id].points+stats[b.id].assists)-(stats[a.id].points+stats[a.id].assists)).map(p => {
+                    const s = stats[p.id];
+                    const rc = ROLE_CFG[p.role];
+                    const isInj = injured.includes(p.id);
+                    return (
+                      <tr key={p.id} style={{ borderBottom:`1px solid ${C.border}22`, opacity: isInj ? .4 : 1 }}>
+                        <td style={{ padding:"8px 6px" }}>
+                          <div style={{ fontWeight:700 }}>{isInj ? "🤕 " : ""}{p.name}</div>
+                          <div style={{ fontSize:11, color: rc?.color }}>{rc?.icon} {rc?.label}</div>
+                        </td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.green, fontWeight:700 }}>{s.points||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color:"#00b0ff", fontWeight:700 }}>{s.assists||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.orange }}>{s.drops||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.red }}>{s.throwaways||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.purple }}>{s.defenses||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.yellow, fontWeight:700 }}>{s.stars.length||"-"}</td>
+                        <td style={{ textAlign:"center", padding:"8px 4px", color: C.muted }}>{s.pointsPlayed}</td>
+                      </tr>
+                    );
+                  });
+                })()}
+              </tbody>
+            </table>
+          </div>
+          {(() => {
+            const stats = calcStats();
+            const allStars = tPlayers.flatMap(p => stats[p.id].stars.map(c => ({ player:p, comment:c })));
+            if (allStars.length === 0) return null;
+            return (
+              <div style={{ marginTop:16 }}>
+                <div className="bebas" style={{ fontSize:16, color: C.yellow, marginBottom:10 }}>⭐ MOMENTS ÉTOILES</div>
+                <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                  {allStars.map((s, i) => {
+                    const rc = ROLE_CFG[s.player.role];
+                    return (
+                      <div key={i} style={{ background: C.yellow+"11", border:`1px solid ${C.yellow}33`, borderRadius:12, padding:"10px 14px", display:"flex", gap:10, alignItems:"flex-start" }}>
+                        <div style={{ width:30, height:30, borderRadius:"50%", background: s.player.gender==="M" ? C.accent : C.purple, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:900, color:"#000", flexShrink:0 }}>
+                          {s.player.name[0]?.toUpperCase()}
+                        </div>
+                        <div>
+                          <div style={{ fontWeight:800, fontSize:13, color: C.yellow }}>{s.player.name} <span style={{ color: rc?.color, fontWeight:400, fontSize:11 }}>{rc?.icon} {rc?.label}</span></div>
+                          <div style={{ fontSize:13, color: C.text, marginTop:2, lineHeight:1.4 }}>{s.comment}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {tab === "points" && (
+        <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+          {[...updatedG.points].reverse().map(pt => {
+            const bg = pt.scored==="us" ? C.green+"22" : pt.scored==="them" ? C.red+"22" : C.card;
+            const border = pt.scored==="us" ? C.green : pt.scored==="them" ? C.red : C.border;
+            return (
+              <div key={pt.id} onClick={() => setActivePointId(pt.id)}
+                style={{ background:bg, borderRadius:12, padding:"14px", border:`1px solid ${border}`, cursor:"pointer" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <span className="bebas" style={{ fontSize:18 }}>Point #{pt.number}</span>
+                  <div style={{ display:"flex", gap:6, alignItems:"center" }}>
+                    {pt.scored==="us"   && <span style={{ background: C.green, color:"#000", padding:"3px 10px", borderRadius:20, fontSize:12, fontWeight:800 }}>✅ NOUS</span>}
+                    {pt.scored==="them" && <span style={{ background: C.red, color:"#fff", padding:"3px 10px", borderRadius:20, fontSize:12, fontWeight:800 }}>❌ EUX</span>}
+                    {!pt.scored         && <span style={{ background: C.orange+"44", color: C.orange, padding:"3px 10px", borderRadius:20, fontSize:12, fontWeight:800, animation:"pulse 1.5s infinite" }}>⏳ EN COURS</span>}
+                    <span style={{ color: C.muted }}>›</span>
+                  </div>
+                </div>
+                <div style={{ marginTop:6, display:"flex", flexWrap:"wrap", gap:4 }}>
+                  {pt.players.map(pid => { const pl = tPlayers.find(p=>p.id===pid); return pl ? <span key={pid} style={{ fontSize:11, color: C.muted, background: C.panel, padding:"2px 8px", borderRadius:10 }}>{pl.name}</span> : null; })}
+                </div>
+                {pt.events.length > 0 && (
+                  <div style={{ marginTop:6, display:"flex", flexWrap:"wrap", gap:4 }}>
+                    {pt.events.map((ev,i) => { const cfg = EVENT_TYPES.find(e=>e.type===ev.type); return <span key={i} style={{ fontSize:11, padding:"2px 8px", borderRadius:10, background:cfg?.bg+"33", color:cfg?.bg }}>{cfg?.icon} {ev.playerName}</span>; })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {showNewPoint && <NewPointModal tPlayers={available} onAdd={addPoint} onClose={() => setShowNewPoint(false)} game={updatedG} />}
+
+      {showPowerline && (
+        <Modal title="⚡ Powerline suggérée" onClose={() => setShowPowerline(false)} accent={C.yellow}>
+          <div style={{ background: C.card, borderRadius:12, padding:"12px 14px", marginBottom:16, border:`1px solid ${C.yellow}44` }}>
+            <div style={{ fontSize:12, color: C.yellow, fontWeight:700, marginBottom:4 }}>Comment c'est calculé</div>
+            <div style={{ fontSize:12, color: C.muted }}>Basé sur: points (+3), assists (+2), défenses (+1), drops (-1), throwaways (-2) dans cette game. Distribution handlers/hybrids/cutters optimisée.</div>
+          </div>
+          {powerlineSuggestion && powerlineSuggestion.length > 0 ? (
+            <>
+              <div style={{ display:"flex", flexDirection:"column", gap:8, marginBottom:20 }}>
+                {powerlineSuggestion.map(p => {
+                  const rc = ROLE_CFG[p.role];
+                  return (
+                    <div key={p.id} style={{ background: C.card, borderRadius:12, padding:"12px 16px",
+                      border:`2px solid ${C.yellow}55`, display:"flex", alignItems:"center", gap:12 }}>
+                      <div style={{ width:36, height:36, borderRadius:"50%",
+                        background: p.gender==="M" ? C.accent : C.purple,
+                        display:"flex", alignItems:"center", justifyContent:"center", fontSize:14, fontWeight:900, color:"#000" }}>
+                        {p.name[0]?.toUpperCase()}
+                      </div>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontWeight:800 }}>{p.name}</div>
+                        <div style={{ fontSize:12, color: rc?.color }}>{rc?.icon} {rc?.label} · {p.gender==="M"?"♂":"♀"}</div>
+                      </div>
+                      <div style={{ fontSize:13, color: C.yellow, fontWeight:700 }}>Score: {p.score > 0 ? "+" : ""}{p.score}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <Btn onClick={() => addPoint(powerlineSuggestion.map(p=>p.id))} color={C.yellow} size="lg" style={{ width:"100%" }}>
+                ⚡ Lancer avec cette ligne!
+              </Btn>
+            </>
+          ) : (
+            <p style={{ color: C.muted, textAlign:"center" }}>Pas assez de joueurs disponibles.</p>
+          )}
+        </Modal>
+      )}
+
+      {showInjury && (
+        <Modal title="🤕 Gestion des blessures" onClose={() => setShowInjury(false)} accent={C.red}>
+          <p style={{ fontSize:13, color: C.muted, marginBottom:16 }}>Tap sur un joueur pour le marquer blessé/rétabli.</p>
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {tPlayers.map(p => {
+              const isInj = injured.includes(p.id);
+              const rc = ROLE_CFG[p.role];
+              return (
+                <button key={p.id} onClick={() => toggleInjury(p.id)} style={{
+                  background: isInj ? C.red+"22" : C.card, border:`2px solid ${isInj ? C.red : C.border}`,
+                  borderRadius:12, padding:"14px 16px", display:"flex", alignItems:"center", gap:12,
+                  cursor:"pointer", fontFamily:"Nunito", textAlign:"left",
+                }}>
+                  <div style={{ width:36, height:36, borderRadius:"50%",
+                    background: p.gender==="M" ? C.accent : C.purple,
+                    display:"flex", alignItems:"center", justifyContent:"center", fontSize:14, fontWeight:900, color:"#000" }}>
+                    {p.name[0]?.toUpperCase()}
+                  </div>
+                  <div style={{ flex:1 }}>
+                    <div style={{ fontWeight:800, color: isInj ? C.red : C.text }}>{isInj ? "🤕 " : ""}{p.name}</div>
+                    <div style={{ fontSize:12, color: rc?.color }}>{rc?.icon} {rc?.label}</div>
+                  </div>
+                  <div style={{ fontSize:13, fontWeight:700, color: isInj ? C.red : C.muted }}>{isInj ? "Blessé" : "OK ✓"}</div>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ─── NEW POINT MODAL ──────────────────────────────────────────────────────────
+function NewPointModal({ tPlayers, onAdd, onClose, game }) {
+  const [sel, setSel] = useState([]);
+  const toggle = id => setSel(s => s.includes(id) ? s.filter(x=>x!==id) : [...s, id]);
+  const men   = tPlayers.filter(p => p.gender==="M");
+  const women = tPlayers.filter(p => p.gender==="F");
+
+  return (
+    <Modal title={`⚡ Point #${game.points.length+1} — Sélectionner la ligne`} onClose={onClose}>
+      <div style={{ marginBottom:12, padding:"10px 14px", background: C.card, borderRadius:10, border:`1px solid ${C.border}` }}>
+        <span style={{ fontSize:13, color: C.accent, fontWeight:700 }}>{sel.filter(id=>tPlayers.find(p=>p.id===id)?.gender==="M").length}♂</span>
+        <span style={{ color: C.muted }}> / </span>
+        <span style={{ fontSize:13, color: C.purple, fontWeight:700 }}>{sel.filter(id=>tPlayers.find(p=>p.id===id)?.gender==="F").length}♀</span>
+        <span style={{ color: C.muted, fontSize:13 }}> · {sel.length} joueurs sélectionnés</span>
+      </div>
+      {[["♂ Hommes", men, C.accent], ["♀ Femmes", women, C.purple]].map(([label, players, col]) => (
+        <div key={label} style={{ marginBottom:14 }}>
+          <div style={{ fontSize:12, fontWeight:700, color: col, marginBottom:8 }}>{label}</div>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+            {players.map(p => {
+              const s = sel.includes(p.id);
+              const rc = ROLE_CFG[p.role];
+              return (
+                <button key={p.id} onClick={() => toggle(p.id)} style={{
+                  padding:"10px 14px", borderRadius:12,
+                  border:`2px solid ${s ? col : C.border}`,
+                  background: s ? col+"33" : C.card,
+                  color: s ? col : C.muted,
+                  fontSize:14, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+                }}>{rc?.icon} {p.name}</button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <Btn onClick={() => onAdd(sel)} color={C.accent} size="lg" style={{ width:"100%" }} disabled={sel.length===0}>⚡ Démarrer le point!</Btn>
+    </Modal>
+  );
+}
+
+// ─── POINT TRACKER ────────────────────────────────────────────────────────────
+function PointTracker({ point, tPlayers, injured, onUpdate, onClose, game }) {
+  const [pendingType, setPendingType] = useState(null);
+  const [starPlayer, setStarPlayer] = useState(null);   // player object chosen for star
+  const [starComment, setStarComment] = useState("");   // free-text comment
+  const linePlayers = tPlayers.filter(p => point.players.includes(p.id));
+
+  const logEvent = (type, playerId, comment = "") => {
+    const player = tPlayers.find(p => p.id === playerId);
+    const ev = { type, playerId, playerName: player?.name || "?", comment, ts: Date.now() };
+    const updated = { ...point, events: [...point.events, ev] };
+    if (type === "point")      updated.scored = "us";
+    if (type === "them_score") updated.scored = "them";
+    onUpdate(updated);
+    setPendingType(null); setStarPlayer(null); setStarComment("");
+    if (type === "point" || type === "them_score") setTimeout(onClose, 700);
+  };
+
+  const removeLastEvent = () => {
+    if (point.events.length === 0) return;
+    onUpdate({ ...point, events: point.events.slice(0, -1), scored: null });
+  };
+
+  // ── STAR FLOW: step 2 — pick player ──
+  if (pendingType === "star" && !starPlayer) {
+    return (
+      <div style={{ padding: "20px 16px 90px" }}>
+        <button onClick={() => setPendingType(null)} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:16, fontFamily:"Nunito", fontWeight:700 }}>← Annuler</button>
+        <div style={{ textAlign:"center", marginBottom:24 }}>
+          <div style={{ fontSize:56 }}>⭐</div>
+          <h2 className="bebas" style={{ fontSize:32, color: C.yellow, marginTop:8 }}>ÉTOILE</h2>
+          <p style={{ color: C.muted, fontSize:15 }}>Pour qui?</p>
+        </div>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          {linePlayers.map(p => {
+            const rc = ROLE_CFG[p.role];
+            return (
+              <button key={p.id} onClick={() => setStarPlayer(p)} style={{
+                background: C.yellow+"22", border:`2px solid ${C.yellow}`,
+                borderRadius:14, padding:"18px 20px", color: C.yellow,
+                fontSize:19, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+                textAlign:"left", display:"flex", alignItems:"center", gap:12,
+              }}>
+                <span style={{ fontSize:20 }}>{p.gender==="M"?"♂":"♀"}</span>
+                <span style={{ flex:1 }}>{p.name}</span>
+                <span style={{ fontSize:13, opacity:.7 }}>{rc?.icon} {rc?.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // ── STAR FLOW: step 3 — write comment ──
+  if (pendingType === "star" && starPlayer) {
+    return (
+      <div style={{ padding: "20px 16px 90px" }}>
+        <button onClick={() => setStarPlayer(null)} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:16, fontFamily:"Nunito", fontWeight:700 }}>← Changer joueur</button>
+        <div style={{ textAlign:"center", marginBottom:20 }}>
+          <div style={{ fontSize:48 }}>⭐</div>
+          <h2 className="bebas" style={{ fontSize:28, color: C.yellow, marginTop:6 }}>{starPlayer.name}</h2>
+          <p style={{ color: C.muted, fontSize:14 }}>Décris le beau jeu!</p>
+        </div>
+        <div style={{ marginBottom:16 }}>
+          <textarea
+            value={starComment}
+            onChange={e => setStarComment(e.target.value)}
+            placeholder="ex: Bonne cut dans la end zone, Shut down D sur #7, Belle lecture du vent..."
+            rows={4}
+            style={{
+              width:"100%", background: C.card, border:`2px solid ${C.yellow}`,
+              borderRadius:14, padding:"14px", color: C.text, fontSize:16,
+              fontFamily:"Nunito", outline:"none", resize:"none", lineHeight:1.5,
+            }}
+          />
+        </div>
+        {/* Quick suggestions */}
+        <div style={{ marginBottom:16 }}>
+          <div style={{ fontSize:12, color: C.muted, fontWeight:700, marginBottom:8, textTransform:"uppercase" }}>Suggestions rapides</div>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+            {["Bonne cut en zone","Shut down D","Belle lecture","Bonne communication","Superbe huck","Layout D","Pivot sous pression","Leadership"].map(s => (
+              <button key={s} onClick={() => setStarComment(c => c ? c+", "+s : s)} style={{
+                background: C.yellow+"22", border:`1px solid ${C.yellow}55`,
+                borderRadius:20, padding:"6px 12px", color: C.yellow,
+                fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:"Nunito",
+              }}>{s}</button>
+            ))}
+          </div>
+        </div>
+        <Btn
+          onClick={() => logEvent("star", starPlayer.id, starComment.trim() || "Belle action")}
+          color={C.yellow} size="lg" style={{ width:"100%" }}
+        >⭐ Enregistrer l'étoile!</Btn>
+      </div>
+    );
+  }
+
+  // ── REGULAR EVENT FLOW ──
+  if (pendingType) {
+    const evCfg = EVENT_TYPES.find(e => e.type === pendingType);
+    return (
+      <div style={{ padding:"20px 16px 90px" }}>
+        <button onClick={() => setPendingType(null)} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:16, fontFamily:"Nunito", fontWeight:700 }}>← Annuler</button>
+        <div style={{ textAlign:"center", marginBottom:24 }}>
+          <div style={{ fontSize:56 }}>{evCfg.icon}</div>
+          <h2 className="bebas" style={{ fontSize:32, color: evCfg.bg, marginTop:8 }}>{evCfg.label}</h2>
+          <p style={{ color: C.muted, fontSize:15 }}>Qui?</p>
+        </div>
+        <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+          {evCfg.special==="them"
+            ? <Btn onClick={() => logEvent(pendingType, null)} color={evCfg.bg} size="lg" style={{ width:"100%" }}>😤 Confirmer — ILS SCORENT</Btn>
+            : linePlayers.map(p => {
+                const rc = ROLE_CFG[p.role];
+                return (
+                  <button key={p.id} onClick={() => logEvent(pendingType, p.id)} style={{
+                    background: evCfg.bg+"22", border:`2px solid ${evCfg.bg}`,
+                    borderRadius:14, padding:"18px 20px", color: evCfg.bg,
+                    fontSize:19, fontWeight:800, cursor:"pointer", fontFamily:"Nunito",
+                    textAlign:"left", display:"flex", alignItems:"center", gap:12,
+                  }}>
+                    <span style={{ fontSize:20 }}>{p.gender==="M"?"♂":"♀"}</span>
+                    <span style={{ flex:1 }}>{p.name}</span>
+                    <span style={{ fontSize:13, opacity:.7 }}>{rc?.icon} {rc?.label}</span>
+                  </button>
+                );
+              })
+          }
+        </div>
+      </div>
+    );
+  }
+
+  const us   = game.points.filter(p => p.scored==="us").length;
+  const them = game.points.filter(p => p.scored==="them").length;
+
+  return (
+    <div style={{ padding:"20px 16px 90px" }}>
+      <button onClick={onClose} style={{ background:"none", border:"none", color: C.accent, fontSize:15, cursor:"pointer", marginBottom:12, fontFamily:"Nunito", fontWeight:700 }}>← Game</button>
+
+      {/* Header */}
+      <div style={{ background: C.card, borderRadius:14, padding:"14px 16px", marginBottom:14, border:`1px solid ${C.border}` }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+          <span className="bebas" style={{ fontSize:22 }}>Point #{point.number}</span>
+          <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+            <span className="bebas" style={{ fontSize:22, color: C.green }}>{us}</span>
+            <span style={{ color: C.muted }}>–</span>
+            <span className="bebas" style={{ fontSize:22, color: C.red }}>{them}</span>
+          </div>
+        </div>
+        <div style={{ display:"flex", flexWrap:"wrap", gap:4, marginTop:8 }}>
+          {linePlayers.map(p => {
+            const rc = ROLE_CFG[p.role];
+            return (
+              <span key={p.id} style={{ fontSize:12, padding:"3px 10px", borderRadius:20, fontWeight:700,
+                background: (p.gender==="M"?C.accent:C.purple)+"22", color: p.gender==="M"?C.accent:C.purple }}>
+                {rc?.icon} {p.name}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Events log */}
+      {point.events.length > 0 && (
+        <div style={{ marginBottom:14 }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
+            <span style={{ fontSize:12, color: C.muted, fontWeight:700, textTransform:"uppercase" }}>Actions</span>
+            <button onClick={removeLastEvent} style={{ background:"none", border:"none", color: C.orange, fontSize:12, cursor:"pointer", fontFamily:"Nunito", fontWeight:700 }}>↩ Annuler dernier</button>
+          </div>
+          <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+            {point.events.map((ev, i) => {
+              const cfg = EVENT_TYPES.find(e => e.type === ev.type);
+              if (ev.type === "star") return (
+                <div key={i} style={{ padding:"8px 12px", borderRadius:12, background: C.yellow+"22", border:`1px solid ${C.yellow}44`, display:"flex", gap:10, alignItems:"flex-start" }}>
+                  <span style={{ fontSize:16 }}>⭐</span>
+                  <div>
+                    <span style={{ color: C.yellow, fontWeight:800, fontSize:13 }}>{ev.playerName}</span>
+                    {ev.comment && <div style={{ color: C.text, fontSize:13, marginTop:2, lineHeight:1.4 }}>{ev.comment}</div>}
+                  </div>
+                </div>
+              );
+              return <span key={i} style={{ padding:"5px 12px", borderRadius:20, background:cfg?.bg+"33", color:cfg?.bg, fontSize:13, fontWeight:700, display:"inline-block", width:"fit-content" }}>{cfg?.icon} {ev.playerName}</span>;
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* BIG ACTION BUTTONS */}
+      <div style={{ fontSize:12, color: C.muted, fontWeight:700, textTransform:"uppercase", marginBottom:10 }}>Enregistrer une action</div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+        {EVENT_TYPES.map(e => (
+          <button key={e.type} onClick={() => setPendingType(e.type)} style={{
+            background: e.bg+"22", border:`2px solid ${e.bg}`, borderRadius:16, padding:"18px 10px",
+            color: e.bg, fontWeight:900, cursor:"pointer", fontFamily:"Nunito",
+            display:"flex", flexDirection:"column", alignItems:"center", gap:6,
+          }}
+            onMouseDown={ev => ev.currentTarget.style.transform="scale(.95)"}
+            onMouseUp={ev => ev.currentTarget.style.transform="scale(1)"}
+          >
+            <span style={{ fontSize:30 }}>{e.icon}</span>
+            <span style={{ fontSize:14 }}>{e.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {point.scored && (
+        <div style={{ marginTop:20, textAlign:"center", padding:20, borderRadius:16,
+          background: point.scored==="us" ? C.green+"22" : C.red+"22",
+          border:`2px solid ${point.scored==="us" ? C.green : C.red}` }}>
+          <div style={{ fontSize:44 }}>{point.scored==="us" ? "🎉" : "😤"}</div>
+          <div className="bebas" style={{ fontSize:28, color: point.scored==="us" ? C.green : C.red }}>
+            {point.scored==="us" ? "NOTRE POINT!" : "LEUR POINT"}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── ROOT ─────────────────────────────────────────────────────────────────────
+function App() {
+  const [data, setData]       = useState(() => load() || initData());
+  const [page, setPage]       = useState("tournaments");
+  const [deepPage, setDeepPage] = useState(null);
+
+  useEffect(() => { const d = load(); if (d) setData(d); }, []);
+
+  const handleSetPage = (p) => { setPage(p); setDeepPage(null); };
+
+  let content;
+  if (deepPage?.type === "game") {
+    const t = data.tournaments.find(t => t.id===deepPage.tId);
+    const g = t?.games.find(g => g.id===deepPage.gId);
+    if (t && g) content = <GameDetail data={data} setData={setData} tournament={t} game={g} setDeepPage={setDeepPage} />;
+  } else if (deepPage?.type === "tournament") {
+    const t = data.tournaments.find(t => t.id===deepPage.id);
+    if (t) content = <TournamentDetail data={data} setData={setData} tournament={t} setDeepPage={setDeepPage} />;
+  } else if (page === "team") {
+    content = <TeamPage data={data} setData={setData} />;
+  } else {
+    content = <TournamentsPage data={data} setData={setData} setDeepPage={setDeepPage} />;
+  }
+
+  return (
+    <>
+      <style>{gStyle}</style>
+      <div style={{ maxWidth:520, margin:"0 auto", minHeight:"100vh", position:"relative" }}>
+        {content}
+        {deepPage ? <DeepNav setDeepPage={setDeepPage} setPage={handleSetPage} /> : <Nav page={page} setPage={handleSetPage} />}
+      </div>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
